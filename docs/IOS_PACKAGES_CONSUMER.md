@@ -37,8 +37,8 @@ autumn-app/
 CocoaPods **不支持** Flutter 式 `git + 子目录 path`。
 
 ```ruby
-pod 'AutumnOpsCore', :git => 'https://git.minclouds.com/henryxm/autumn-app.git', :tag => 'ops-v0.1.21'
-pod 'AutumnOpsUI',   :git => 'https://git.minclouds.com/henryxm/autumn-app.git', :tag => 'ops-v0.1.21'
+pod 'AutumnOpsCore', :git => 'https://git.minclouds.com/henryxm/autumn-app.git', :tag => 'ops-v0.1.22'
+pod 'AutumnOpsUI',   :git => 'https://git.minclouds.com/henryxm/autumn-app.git', :tag => 'ops-v0.1.22'
 ```
 
 发版可复现：源仓打 **`ops-vX.Y.Z`**（与 Dart packages 同 tag），宿主钉同一 `:tag`，并提交 `Podfile.lock`。  
@@ -122,7 +122,7 @@ pod update AutumnOpsCore AutumnOpsUI
 - [ ] 普通 https / 旧 `/ops/discover` **不**进运维 Gate
 - [ ] 管理 IP / clearToken / 删当前 IP 门禁与 Flutter 一致（verify-first 再轮换；异地/CIDR 加白要 clearToken；`AutumnOpsErrorMessage` 对齐 `OpsErrorMessage`；删除当前 IP 确认/取消/成功 toast 同文案）
 - [ ] 运维消息 / 收藏入口已挂到 Gate（不再是宿主侧占位 toast）
-- [ ] `Podfile.lock` 可复现；跟版步骤已写入宿主文档；宿主 `pod update AutumnOpsUI`（≥0.1.21）+ `AutumnOpsCore`（≥0.1.21）；`:tag => 'ops-v0.1.21'`；`SPEC CHECKSUMS` 各机一致
+- [ ] `Podfile.lock` 可复现；跟版步骤已写入宿主文档；宿主 `pod update AutumnOpsUI`（≥0.1.22）+ `AutumnOpsCore`（≥0.1.22）；`:tag => 'ops-v0.1.22'`；`SPEC CHECKSUMS` 各机一致
 
 ---
 

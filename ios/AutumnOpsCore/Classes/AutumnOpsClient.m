@@ -2,6 +2,7 @@
 #import "AutumnOpsProbe.h"
 #import "AutumnOpsCrypto.h"
 #import "AutumnOpsEndpoint.h"
+#import "AutumnOpsErrorMessage.h"
 
 @implementation AutumnOpsClient {
   NSString *_sessionId;
@@ -55,8 +56,10 @@
     NSDictionary *bodyDict = (NSDictionary *)obj;
     id c = bodyDict[@"code"];
     if (c != nil && [c integerValue] != 0) {
-      NSString *msg = [NSString stringWithFormat:@"%@ (%@)", bodyDict[@"msg"] ?: @"ops error", c];
-      NSError *e = [NSError errorWithDomain:@"AutumnOpsClient" code:[c integerValue] userInfo:@{NSLocalizedDescriptionKey: msg}];
+      NSString *raw = [NSString stringWithFormat:@"%@", bodyDict[@"msg"] ?: @"ops error"];
+      NSString *msg = [AutumnOpsErrorMessage mapBizMessage:raw];
+      NSError *e = [NSError errorWithDomain:@"AutumnOpsClient" code:[c integerValue]
+                                   userInfo:@{NSLocalizedDescriptionKey: msg}];
       dispatch_async(dispatch_get_main_queue(), ^{ completion(nil, e); });
       return;
     }
@@ -221,9 +224,10 @@
     completion([AutumnOpsIpPage fromJSON:data], nil);
   }];
 }
-- (void)adminIpAdd:(NSString *)ip claimCurrent:(BOOL)claimCurrent completion:(AutumnOpsIpUpsertBlock)completion {
+- (void)adminIpAdd:(NSString *)ip claimCurrent:(BOOL)claimCurrent clearToken:(NSString *)clearToken completion:(AutumnOpsIpUpsertBlock)completion {
   NSMutableDictionary *b = [@{ @"claimCurrent": @(claimCurrent) } mutableCopy];
   if (ip.length) b[@"ip"] = ip;
+  if (clearToken.length) b[@"clearToken"] = clearToken;
   [self _authedPost:@"/ops/api/v1/adminip/add" body:b completion:^(NSDictionary *data, NSError *error) {
     if (error) { completion(nil, error); return; }
     completion([AutumnOpsIpUpsertResult fromJSON:data], nil);

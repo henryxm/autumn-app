@@ -174,7 +174,7 @@ class _OpsManageSitePageState extends State<OpsManageSitePage>
               ? _ClearTokenUiStatus.serverUnset
               : _ClearTokenUiStatus.pending;
           _clearTokenError = _clearToken.isEmpty
-              ? '尚未配置：填写新令牌后点右侧「保存」即可在本 App 完成配置'
+              ? '尚未配置：须由系统管理员在 Web 安全配置中首次设置；本 App 仅可轮换'
               : null;
           _verifiedClearToken = null;
         } else if (_clearTokenStatus == _ClearTokenUiStatus.serverUnset) {
@@ -216,7 +216,8 @@ class _OpsManageSitePageState extends State<OpsManageSitePage>
       _verifiedClearToken != null &&
       _verifiedClearToken!.isNotEmpty &&
       _verifiedClearToken == _clearToken &&
-      _clearTokenStatus == _ClearTokenUiStatus.ready;
+      (_clearTokenStatus == _ClearTokenUiStatus.ready ||
+          _clearTokenStatus == _ClearTokenUiStatus.saved);
 
   void _onClearTokenEdited(String _) {
     final text = _clearToken;
@@ -226,7 +227,7 @@ class _OpsManageSitePageState extends State<OpsManageSitePage>
             ? _ClearTokenUiStatus.serverUnset
             : _ClearTokenUiStatus.empty;
         _clearTokenError = _clearTokenConfigured == false
-            ? '尚未配置：填写新令牌后点右侧「保存」即可在本 App 完成配置'
+            ? '尚未配置：须由系统管理员在 Web 安全配置中首次设置；本 App 仅可轮换'
             : null;
         // 保留 _verifiedClearToken 作「修改」时的旧令牌参考，仅在清空输入时不强制清掉已缓存旧值
         if (_clearTokenConfigured != true) {
@@ -252,6 +253,7 @@ class _OpsManageSitePageState extends State<OpsManageSitePage>
         title: '验证原令牌',
         reason: '修改清除确认令牌须先验证原令牌。',
         fieldLabel: '原清除确认令牌',
+        fieldHelper: '在系统加固 / 安全配置中查看',
         confirmLabel: '继续',
       ),
     );
@@ -281,6 +283,25 @@ class _OpsManageSitePageState extends State<OpsManageSitePage>
     }
   }
 
+  bool _isClearTokenIncorrectError(Object e) {
+    final msg = OpsErrorMessage.of(e);
+    return msg.contains('清除确认令牌不正确') || msg.contains('原清除确认令牌不正确');
+  }
+
+  Future<void> _rotateClearToken(AutumnOpsClient c, String token, {String? knownOld}) async {
+    var old = knownOld;
+    if (old == null || old.isEmpty || old == token) {
+      old = await _promptOldClearToken();
+      if (old == null) {
+        if (mounted) setState(() => _clearTokenSaving = false);
+        return;
+      }
+    }
+    await c.gateSetClearToken(token, oldClearToken: old);
+    await _markClearTokenReady(token);
+    _toast('已更新清除确认令牌');
+  }
+
   Future<void> _saveClearToken() async {
     final token = _clearToken;
     final check = OpsValidators.clearToken(token);
@@ -293,8 +314,8 @@ class _OpsManageSitePageState extends State<OpsManageSitePage>
     }
 
     final configuring = _clearTokenConfigured != true;
-    final modifying = !configuring &&
-        (_verifiedClearToken == null || _verifiedClearToken != token);
+    final alreadyVerifiedSame =
+        !configuring && _verifiedClearToken != null && _verifiedClearToken == token;
 
     setState(() => _clearTokenSaving = true);
     try {
@@ -308,35 +329,43 @@ class _OpsManageSitePageState extends State<OpsManageSitePage>
         return;
       }
 
-      if (modifying) {
-        var old = _verifiedClearToken;
-        if (old == null || old.isEmpty || old == token) {
-          old = await _promptOldClearToken();
-          if (old == null) {
-            if (mounted) setState(() => _clearTokenSaving = false);
-            return;
-          }
+      // 已配置：先 verify。同令牌直接就绪，不弹原令牌；不正确再走轮换。
+      if (!alreadyVerifiedSame) {
+        try {
+          await c.gateVerifyClearToken(token);
+          await _markClearTokenReady(token);
+          _toast('令牌已就绪');
+          return;
+        } catch (e) {
+          if (!_isClearTokenIncorrectError(e)) rethrow;
+          final knownOld = (_verifiedClearToken != null &&
+                  _verifiedClearToken!.isNotEmpty &&
+                  _verifiedClearToken != token)
+              ? _verifiedClearToken
+              : null;
+          await _rotateClearToken(c, token, knownOld: knownOld);
+          return;
         }
-        await c.gateSetClearToken(token, oldClearToken: old);
-        await _markClearTokenReady(token);
-        _toast('已更新清除确认令牌');
-        return;
       }
 
-      // 已配置且内容与已校验令牌一致：再核对一次
       await c.gateVerifyClearToken(token);
       await _markClearTokenReady(token);
+      _toast('令牌已就绪');
     } catch (e) {
       if (!mounted) return;
       final msg = OpsErrorMessage.of(e);
+      final serverUnset = msg.contains('尚未配置清除确认令牌') ||
+          msg.contains('须由系统管理员在 Web 安全配置') ||
+          msg.contains('运维会话不可初始化');
       setState(() {
         _clearTokenSaving = false;
         _clearTokenError = msg;
-        _clearTokenStatus = msg.contains('尚未配置清除确认令牌')
+        _clearTokenStatus = serverUnset
             ? _ClearTokenUiStatus.serverUnset
             : _ClearTokenUiStatus.error;
-        if (msg.contains('尚未配置清除确认令牌')) {
+        if (serverUnset) {
           _clearTokenConfigured = false;
+          _verifiedClearToken = null;
         }
       });
     }
@@ -365,7 +394,7 @@ class _OpsManageSitePageState extends State<OpsManageSitePage>
           ? _ClearTokenUiStatus.serverUnset
           : _ClearTokenUiStatus.empty;
       _clearTokenError = _clearTokenConfigured == false
-          ? '尚未配置：填写新令牌后点右侧「保存」即可在本 App 完成配置'
+          ? '尚未配置：须由系统管理员在 Web 安全配置中首次设置；本 App 仅可轮换'
           : null;
     });
   }
@@ -455,8 +484,8 @@ class _OpsManageSitePageState extends State<OpsManageSitePage>
   }
 
   Future<void> _disableAdminIpGate() async {
-    if (_clearTokenConfigured == false) {
-      _toast('请先在下方配置清除确认令牌');
+    if (_clearTokenConfigured != true) {
+      _toast('请先在概览页配置清除确认令牌');
       return;
     }
     if (!await _confirm(
@@ -889,7 +918,9 @@ class _OpsManageSitePageState extends State<OpsManageSitePage>
                 },
                 style: const TextStyle(fontSize: 15, height: 1.2),
                 decoration: InputDecoration(
-                  hintText: configuring ? '设置新的清除确认令牌' : '输入令牌后保存校验，或修改后保存',
+                  hintText: configuring
+                      ? '设置新的清除确认令牌（4～256 字符）'
+                      : '输入令牌后保存校验，或修改后保存（4～256）',
                   hintStyle: TextStyle(color: scheme.onSurfaceVariant.withValues(alpha: 0.7)),
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,
@@ -963,7 +994,7 @@ class _OpsManageSitePageState extends State<OpsManageSitePage>
             Text(
               configuring
                   ? '尚未配置时，关闭门禁、删除当前访问 IP 等危险操作无法执行。'
-                      '可在此直接设置令牌（需已入驻运维证书）；配置后也可随时修改。'
+                      '须由系统管理员在 Web 安全配置中首次设置；本 App 仅可轮换已有令牌。'
                   : '用于关闭管理 IP 校验、删除「当前访问 IP」等危险操作的二次确认。'
                       '右侧「保存」可校验；改成新值后点「修改」须验证原令牌。',
               style: TextStyle(fontSize: 13, height: 1.45, color: scheme.onSurfaceVariant),
@@ -1028,6 +1059,7 @@ class _OpsManageSitePageState extends State<OpsManageSitePage>
       currentIp: _currentIp,
       claimCurrentHidden: _currentIpInAdmin,
       resolveClearToken: _resolveClearToken,
+      requireClearTokenForRemoteAdd: true,
       busy: _busy,
       onBusyChanged: _setPanelBusy,
       onToast: _toast,
@@ -1039,9 +1071,9 @@ class _OpsManageSitePageState extends State<OpsManageSitePage>
       onMembershipMayChange: () {
         _refreshRemote();
       },
-      onAdd: ({String? ip, bool claimCurrent = false}) async {
+      onAdd: ({String? ip, bool claimCurrent = false, String? clearToken}) async {
         final c = await _client();
-        return c!.adminIpAdd(ip: ip, claimCurrent: claimCurrent);
+        return c!.adminIpAdd(ip: ip, claimCurrent: claimCurrent, clearToken: clearToken);
       },
       onRemove: (ip, {String? clearToken}) async {
         final c = await _client();
@@ -1074,7 +1106,7 @@ class _OpsManageSitePageState extends State<OpsManageSitePage>
         await c!.ensureSession();
         return c.ipWhiteList(page: page, limit: limit, forbidden: _forbiddenParam(filter));
       },
-      onAdd: ({String? ip, bool claimCurrent = false}) async {
+      onAdd: ({String? ip, bool claimCurrent = false, String? clearToken}) async {
         final c = await _client();
         return c!.ipWhiteAdd(ip: ip, claimCurrent: claimCurrent);
       },
@@ -1132,7 +1164,7 @@ class _OpsManageSitePageState extends State<OpsManageSitePage>
         await c!.ensureSession();
         return c.ipBlackList(page: page, limit: limit, available: _availableParam(filter));
       },
-      onAdd: ({String? ip, bool claimCurrent = false}) async {
+      onAdd: ({String? ip, bool claimCurrent = false, String? clearToken}) async {
         final c = await _client();
         final target = (ip ?? '').trim();
         final check = OpsValidators.wallIp(target, rejectPolicyBlackIp: true);

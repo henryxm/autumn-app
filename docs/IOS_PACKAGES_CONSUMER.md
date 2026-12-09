@@ -120,7 +120,7 @@ pod update AutumnOpsCore AutumnOpsUI
 - [ ] **Flutter 签发分享证 → 本 iOS 宿主 Gate 导入 + ensureSession 成功**（不得 `SecKeyCreateWithData failed`）
 - [ ] 发现 URL：仅 `{base}/autumn/ops/discover` 或 `vc/autumnops?base=` 才异步探测；探测失败走原 WebView/系统打开；成功有证直进 Manage
 - [ ] 普通 https / 旧 `/ops/discover` **不**进运维 Gate
-- [ ] 管理 IP / clearToken / 删当前 IP 门禁与 Flutter 一致
+- [ ] 管理 IP / clearToken / 删当前 IP 门禁与 Flutter 一致（verify-first 再轮换；异地/CIDR 加白要 clearToken；`AutumnOpsErrorMessage` 对齐 `OpsErrorMessage`；删除当前 IP 确认/取消/成功 toast 同文案）
 - [ ] 运维消息 / 收藏入口已挂到 Gate（不再是宿主侧占位 toast）
 - [ ] `Podfile.lock` 可复现；跟版步骤已写入宿主文档；宿主 `pod update AutumnOpsUI`（≥0.1.21）+ `AutumnOpsCore`（≥0.1.21）；`:tag => 'ops-v0.1.21'`；`SPEC CHECKSUMS` 各机一致
 

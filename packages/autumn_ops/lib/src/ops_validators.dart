@@ -96,17 +96,14 @@ class OpsValidators {
     return const OpsValidateResult.ok();
   }
 
-  /// 清除确认令牌。
+  /// 清除确认令牌（与后端 ClearTokenSupport 一致：4～256）。
   static OpsValidateResult clearToken(String raw) {
     final s = raw.trim();
     if (s.isEmpty) {
       return const OpsValidateResult.fail('请填写清除确认令牌');
     }
-    if (s.length < 4) {
-      return const OpsValidateResult.fail('清除确认令牌过短');
-    }
-    if (s.length > 256) {
-      return const OpsValidateResult.fail('清除确认令牌过长');
+    if (s.length < 4 || s.length > 256) {
+      return const OpsValidateResult.fail('清除确认令牌长度须为 4～256 个字符');
     }
     if (RegExp(r'\s').hasMatch(s)) {
       return const OpsValidateResult.fail('清除确认令牌不能包含空格');

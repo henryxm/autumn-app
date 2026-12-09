@@ -13,6 +13,7 @@ FOUNDATION_EXPORT const unsigned char AutumnOpsCoreVersionString[];
 #import "AutumnOpsDiscover.h"
 #import "AutumnOpsProbeOutcome.h"
 #import "AutumnOpsValidators.h"
+#import "AutumnOpsErrorMessage.h"
 #import "AutumnOpsEndpoint.h"
 #import "AutumnOpsClient.h"
 #import "AutumnOpsRuntimeModels.h"

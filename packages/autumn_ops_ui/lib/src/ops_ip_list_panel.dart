@@ -26,7 +26,11 @@ typedef OpsIpPageLoader = Future<OpsIpPage> Function({
   required OpsIpActiveFilter filter,
 });
 typedef OpsIpToggle = Future<void> Function(String ip, {required bool enable});
-typedef OpsIpAdd = Future<OpsIpUpsertResult> Function({String? ip, bool claimCurrent});
+typedef OpsIpAdd = Future<OpsIpUpsertResult> Function({
+  String? ip,
+  bool claimCurrent,
+  String? clearToken,
+});
 
 /// 统一的运维 IP 列表：下拉刷新、触底静默分页、添加/认领、启用停用、删除；
 /// 启停过滤在计数条右侧（文案固有宽，无「加载更多」按钮）。
@@ -46,6 +50,7 @@ class OpsIpListPanel extends StatefulWidget {
     this.claimCurrentHidden = false,
     this.ipInputHint = '请输入 IP 地址',
     this.requireClearTokenForCurrent = true,
+    this.requireClearTokenForRemoteAdd = false,
     this.busy = false,
     this.onBusyChanged,
     this.onToast,
@@ -65,7 +70,7 @@ class OpsIpListPanel extends StatefulWidget {
   final OpsIpToggle onToggle;
   final String currentIp;
 
-  /// 删除当前访问 IP 等危险操作时解析清除确认令牌；返回 `null` 表示用户取消。
+  /// 删除当前访问 IP、异地/CIDR 加白等危险操作时解析清除确认令牌；返回 `null` 表示用户取消。
   final Future<String?> Function({required String reason})? resolveClearToken;
   final bool allowClaimCurrent;
 
@@ -73,6 +78,9 @@ class OpsIpListPanel extends StatefulWidget {
   final bool claimCurrentHidden;
   final String ipInputHint;
   final bool requireClearTokenForCurrent;
+
+  /// 管理 IP：异地单 IP 或 CIDR 加白须 clearToken（认领当前 IP 除外）。
+  final bool requireClearTokenForRemoteAdd;
   final bool busy;
   final ValueChanged<bool>? onBusyChanged;
   final ValueChanged<String>? onToast;
@@ -330,6 +338,12 @@ class _OpsIpListPanelState extends State<OpsIpListPanel> {
     return _seenIps.contains(ip);
   }
 
+  bool _needsClearTokenForAdd(String ip) {
+    if (!widget.requireClearTokenForRemoteAdd) return false;
+    final current = widget.currentIp.trim();
+    return ip.contains('/') || current.isEmpty || ip != current;
+  }
+
   Future<void> _submitManualIp() async {
     final ip = _ipCtrl.text.trim();
     final check = OpsValidators.wallIp(ip);
@@ -337,8 +351,20 @@ class _OpsIpListPanelState extends State<OpsIpListPanel> {
       _toast(check.error!);
       return;
     }
+    String? token;
+    if (_needsClearTokenForAdd(ip)) {
+      token = await widget.resolveClearToken?.call(
+        reason: '添加异地/网段管理 IP：$ip，须提供清除确认令牌。',
+      );
+      if (token == null || token.isEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _toast('已取消：需要清除确认令牌');
+        });
+        return;
+      }
+    }
     await _wrapBusy(() async {
-      final result = await widget.onAdd(ip: ip);
+      final result = await widget.onAdd(ip: ip, clearToken: token);
       _ipCtrl.clear();
       await _afterUpsert(result);
       widget.onMembershipMayChange?.call();

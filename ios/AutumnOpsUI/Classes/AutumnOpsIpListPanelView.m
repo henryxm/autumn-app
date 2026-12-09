@@ -8,6 +8,7 @@
 #import "AutumnOpsUIControls.h"
 #import "AutumnOpsUITheme.h"
 #import <AutumnOpsCore/AutumnOpsCore.h>
+// AutumnOpsErrorMessage via AutumnOpsCore.h
 #import <Masonry/Masonry.h>
 #import <objc/runtime.h>
 
@@ -465,21 +466,43 @@ static const void *kRowIpKey = &kRowIpKey;
   [self _runAddIp:nil claim:YES];
 }
 
+- (BOOL)_needsClearTokenForAdd:(NSString *)ip {
+  if (!self.requireClearTokenForRemoteAdd || !ip.length) return NO;
+  NSString *current = [self.currentIp stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+  return [ip containsString:@"/"] || current.length == 0 || ![ip isEqualToString:current];
+}
+
 - (void)_runAddIp:(NSString *)ip claim:(BOOL)claim {
-  if (self.setBusyBlock) self.setBusyBlock(YES);
   __weak typeof(self) weakSelf = self;
-  self.onAdd(ip, claim, ^(AutumnOpsIpUpsertResult *result, NSError *error) {
+  void (^doAdd)(NSString *) = ^(NSString *clearToken) {
     __strong typeof(weakSelf) self = weakSelf;
     if (!self) return;
-    if (self.setBusyBlock) self.setBusyBlock(NO);
-    if (error) {
-      if (self.toast) self.toast(error.localizedDescription);
-      return;
-    }
-    self.addFused.textField.text = @"";
-    if (self.onMembershipMayChange) self.onMembershipMayChange();
-    [self _afterUpsert:result];
-  });
+    if (self.setBusyBlock) self.setBusyBlock(YES);
+    self.onAdd(ip, claim, clearToken, ^(AutumnOpsIpUpsertResult *result, NSError *error) {
+      __strong typeof(weakSelf) self2 = weakSelf;
+      if (!self2) return;
+      if (self2.setBusyBlock) self2.setBusyBlock(NO);
+      if (error) {
+        if (self2.toast) self2.toast([AutumnOpsErrorMessage ofError:error]);
+        return;
+      }
+      self2.addFused.textField.text = @"";
+      if (self2.onMembershipMayChange) self2.onMembershipMayChange();
+      [self2 _afterUpsert:result];
+    });
+  };
+  if (!claim && [self _needsClearTokenForAdd:ip] && self.resolveClearToken) {
+    NSString *reason = [NSString stringWithFormat:@"添加异地/网段管理 IP：%@，须提供清除确认令牌。", ip];
+    self.resolveClearToken(reason, ^(NSString *token) {
+      if (!token.length) {
+        if (weakSelf.toast) weakSelf.toast(@"已取消：需要清除确认令牌");
+        return;
+      }
+      doAdd(token);
+    });
+    return;
+  }
+  doAdd(nil);
 }
 
 - (void)_toggle:(UIButton *)sender {
@@ -511,13 +534,16 @@ static const void *kRowIpKey = &kRowIpKey;
 
 - (void)_delete:(UIButton *)sender {
   NSString *ip = objc_getAssociatedObject(sender, kRowIpKey);
-  BOOL isCurrent = self.currentIp.length && [ip isEqualToString:self.currentIp];
+  BOOL needToken = self.requireClearTokenForCurrent && self.currentIp.length && [ip isEqualToString:self.currentIp];
   UIViewController *host = [self _hostVC];
   if (!host) return;
   __weak typeof(self) weakSelf = self;
+  NSString *body = needToken
+      ? [NSString stringWithFormat:@"删除的是当前访问 IP，须提供清除确认令牌。确定删除 %@？", ip]
+      : [NSString stringWithFormat:@"确定删除 %@？", ip];
   [AutumnOpsConfirmPresenter presentFrom:host
-                                   title:@"确认删除"
-                                    body:[NSString stringWithFormat:@"删除 %@？", ip]
+                                   title:@"删除 IP"
+                                    body:body
                              destructive:YES
                                onConfirm:^{
     void (^doRemove)(NSString *) = ^(NSString *token) {
@@ -525,16 +551,21 @@ static const void *kRowIpKey = &kRowIpKey;
       weakSelf.onRemove(ip, token, ^(NSError *error) {
         if (weakSelf.setBusyBlock) weakSelf.setBusyBlock(NO);
         if (error) {
-          if (weakSelf.toast) weakSelf.toast(error.localizedDescription);
+          if (weakSelf.toast) weakSelf.toast([AutumnOpsErrorMessage ofError:error]);
           return;
         }
+        if (weakSelf.toast) weakSelf.toast([NSString stringWithFormat:@"已删除：%@", ip]);
         if (weakSelf.onMembershipMayChange) weakSelf.onMembershipMayChange();
         [weakSelf reload];
       });
     };
-    if (isCurrent && weakSelf.requireClearTokenForCurrent && weakSelf.resolveClearToken) {
-      weakSelf.resolveClearToken(@"删除当前访问 IP 需确认清除令牌", ^(NSString *token) {
-        if (!token.length) return;
+    if (needToken && weakSelf.resolveClearToken) {
+      NSString *reason = [NSString stringWithFormat:@"删除当前访问 IP：%@", ip];
+      weakSelf.resolveClearToken(reason, ^(NSString *token) {
+        if (!token.length) {
+          if (weakSelf.toast) weakSelf.toast(@"已取消：需要清除确认令牌");
+          return;
+        }
         doRemove(token);
       });
     } else {

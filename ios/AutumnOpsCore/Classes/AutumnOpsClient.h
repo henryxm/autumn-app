@@ -34,7 +34,7 @@ typedef void (^AutumnOpsRuntimeSnapshotBlock)(AutumnOpsRuntimeSnapshot * _Nullab
 
 /// [forbidden]：管理/白名单等值过滤，`0` 启用 / `1` 禁用；`nil` 表示全部。
 - (void)adminIpListPage:(NSInteger)page limit:(NSInteger)limit forbidden:(nullable NSNumber *)forbidden completion:(AutumnOpsIpPageBlock)completion;
-- (void)adminIpAdd:(nullable NSString *)ip claimCurrent:(BOOL)claimCurrent completion:(AutumnOpsIpUpsertBlock)completion;
+- (void)adminIpAdd:(nullable NSString *)ip claimCurrent:(BOOL)claimCurrent clearToken:(nullable NSString *)clearToken completion:(AutumnOpsIpUpsertBlock)completion;
 - (void)adminIpRemove:(NSString *)ip clearToken:(nullable NSString *)clearToken completion:(AutumnOpsDictBlock)completion;
 - (void)adminIpSetForbidden:(NSString *)ip forbidden:(BOOL)forbidden completion:(AutumnOpsDictBlock)completion;
 - (void)currentIp:(AutumnOpsDictBlock)completion;

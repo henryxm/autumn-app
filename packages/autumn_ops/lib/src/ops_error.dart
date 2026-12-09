@@ -167,11 +167,19 @@ class OpsErrorMessage {
   static String _mapBizMessage(String msg) {
     final raw = msg.trim();
     final lower = raw.toLowerCase();
+    if (raw.contains('须由系统管理员在安全配置中首次设置') ||
+        raw.contains('运维会话不可初始化')) {
+      return '清除确认令牌须由系统管理员在 Web 安全配置中首次设置，运维 App 仅可轮换';
+    }
     if (raw.contains('服务端尚未配置清除确认令牌') || raw.contains('尚未配置清除确认令牌')) {
-      return '服务端尚未配置清除确认令牌，请在本页直接填写并保存以完成配置';
+      return '服务端尚未配置清除确认令牌，请由系统管理员在 Web 安全配置中首次设置';
     }
     if (raw.contains('原清除确认令牌不正确')) {
       return '原清除确认令牌不正确，修改失败';
+    }
+    if (raw.contains('尝试次数过多')) {
+      // 透传剩余秒数，如「尝试次数过多，请 60 秒后再试」
+      return raw.contains('秒后再试') ? raw : '尝试次数过多，请稍后再试';
     }
     if (raw.contains('清除确认令牌长度')) {
       return '清除确认令牌长度须为 4～256 个字符';

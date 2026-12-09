@@ -421,6 +421,7 @@ typedef NS_ENUM(NSInteger, AutumnOpsClearTokenUI) {
 
   __weak typeof(self) weakSelf = self;
   _adminIpPanel = [self _makeAdminIpPanel];
+  _adminIpPanel.requireClearTokenForRemoteAdd = YES;
   _whitePanel = [self _makeWhiteIpPanel];
   _blackPanel = [self _makeBlackIpPanel];
 
@@ -472,7 +473,8 @@ typedef NS_ENUM(NSInteger, AutumnOpsClearTokenUI) {
 }
 
 - (void)_resolveClearTokenWithReason:(NSString *)reason completion:(void (^)(NSString *token))completion {
-  if (self.clearTokenConfigured != nil && !self.clearTokenConfigured.boolValue) {
+  // 对齐 Flutter：null / false 均视为未配置
+  if (self.clearTokenConfigured == nil || !self.clearTokenConfigured.boolValue) {
     [self _toast:@"请先在概览页配置清除确认令牌"];
     if (completion) completion(nil);
     return;
@@ -505,12 +507,19 @@ typedef NS_ENUM(NSInteger, AutumnOpsClearTokenUI) {
     [weakSelf.client gateVerifyClearToken:tok completion:^(NSDictionary *data, NSError *error) {
       [weakSelf _endBusy];
       if (error) {
-        [weakSelf _toast:error.localizedDescription];
+        NSString *msg = [AutumnOpsErrorMessage ofError:error];
+        weakSelf.clearTokenField.text = tok;
+        weakSelf.verifiedClearToken = nil;
+        weakSelf.clearTokenError = msg;
+        weakSelf.clearTokenStatus = AutumnOpsClearTokenUIError;
+        [weakSelf _reloadOverviewCards];
+        [weakSelf _toast:msg];
         if (completion) completion(nil);
         return;
       }
       weakSelf.clearTokenField.text = tok;
       weakSelf.verifiedClearToken = tok;
+      weakSelf.clearTokenError = nil;
       weakSelf.clearTokenStatus = AutumnOpsClearTokenUIReady;
       [weakSelf _reloadOverviewCards];
       if (completion) completion(tok);
@@ -568,8 +577,8 @@ requireClearTokenForCurrent:YES
                [weakSelf.client adminIpListPage:page limit:limit forbidden:[weakSelf _forbiddenParam:filter] completion:done];
              }];
            }
-              onAdd:^(NSString *ip, BOOL claimCurrent, void (^done)(AutumnOpsIpUpsertResult *, NSError *)) {
-                [weakSelf.client adminIpAdd:ip claimCurrent:claimCurrent completion:done];
+              onAdd:^(NSString *ip, BOOL claimCurrent, NSString *clearToken, void (^done)(AutumnOpsIpUpsertResult *, NSError *)) {
+                [weakSelf.client adminIpAdd:ip claimCurrent:claimCurrent clearToken:clearToken completion:done];
               }
            onRemove:^(NSString *ip, NSString *clearToken, void (^done)(NSError *)) {
              [weakSelf.client adminIpRemove:ip clearToken:clearToken completion:^(NSDictionary *data, NSError *error) {
@@ -606,7 +615,8 @@ requireClearTokenForCurrent:YES
                [weakSelf.client ipWhiteListPage:page limit:limit forbidden:[weakSelf _forbiddenParam:filter] completion:done];
              }];
            }
-              onAdd:^(NSString *ip, BOOL claimCurrent, void (^done)(AutumnOpsIpUpsertResult *, NSError *)) {
+              onAdd:^(NSString *ip, BOOL claimCurrent, NSString *clearToken, void (^done)(AutumnOpsIpUpsertResult *, NSError *)) {
+                (void)clearToken;
                 [weakSelf.client ipWhiteAdd:ip claimCurrent:claimCurrent completion:done];
               }
            onRemove:^(NSString *ip, NSString *clearToken, void (^done)(NSError *)) {
@@ -699,8 +709,9 @@ requireClearTokenForCurrent:NO
                [weakSelf.client ipBlackListPage:page limit:limit available:[weakSelf _availableParam:filter] completion:done];
              }];
            }
-              onAdd:^(NSString *ip, BOOL claimCurrent, void (^done)(AutumnOpsIpUpsertResult *, NSError *)) {
+              onAdd:^(NSString *ip, BOOL claimCurrent, NSString *clearToken, void (^done)(AutumnOpsIpUpsertResult *, NSError *)) {
                 (void)claimCurrent;
+                (void)clearToken;
                 [weakSelf.client ipBlackAdd:ip completion:done];
               }
            onRemove:^(NSString *ip, NSString *clearToken, void (^done)(NSError *)) {
@@ -781,10 +792,11 @@ onMembershipMayChange:nil
       self.clearTokenConfigured = data[@"clearTokenConfigured"];
       if (![self.clearTokenConfigured boolValue]) {
         self.clearTokenStatus = AutumnOpsClearTokenUIServerUnset;
-        self.clearTokenHint.text = @"尚未配置：填写新令牌后点「保存」";
+        self.clearTokenError = @"尚未配置：须由系统管理员在 Web 安全配置中首次设置；本 App 仅可轮换";
+        self.verifiedClearToken = nil;
       } else if (self.clearTokenStatus == AutumnOpsClearTokenUIServerUnset) {
         self.clearTokenStatus = AutumnOpsClearTokenUIEmpty;
-        self.clearTokenHint.text = @"";
+        self.clearTokenError = nil;
       }
       [self _reloadOverviewCards];
       [self.client currentIp:^(NSDictionary *cur, NSError *e2) {
@@ -869,7 +881,7 @@ onMembershipMayChange:nil
   BOOL configured = self.clearTokenConfigured.boolValue;
   [self.tokenCard setBodyText:configured
       ? @"用于关闭管理 IP 校验、删除「当前访问 IP」等危险操作的二次确认。右侧「保存」可校验；改成新值后点「修改」须验证原令牌。"
-      : @"尚未配置时，关闭门禁、删除当前访问 IP 等危险操作无法执行。可在此直接设置令牌（需已入驻运维证书）；配置后也可随时修改。"];
+      : @"尚未配置时，关闭门禁、删除当前访问 IP 等危险操作无法执行。须由系统管理员在 Web 安全配置中首次设置；本 App 仅可轮换已有令牌。"];
   NSString *chipText = @"未填写";
   AutumnOpsChipKind chipKind = AutumnOpsChipKindEmpty;
   if (self.clearTokenStatus == AutumnOpsClearTokenUIServerUnset) { chipText = @"未配置"; chipKind = AutumnOpsChipKindUnset; }
@@ -878,7 +890,9 @@ onMembershipMayChange:nil
   else if (self.clearTokenStatus == AutumnOpsClearTokenUIPending) { chipText = @"待保存"; chipKind = AutumnOpsChipKindPending; }
   else if (self.clearTokenStatus == AutumnOpsClearTokenUIError) { chipText = @"错误"; chipKind = AutumnOpsChipKindError; }
   [AutumnOpsUIControls applyChipKind:chipKind toChip:self.clearTokenStatusChip text:chipText];
-  NSString *ph = configured ? @"输入令牌后保存校验，或修改后保存" : @"设置新的清除确认令牌";
+  NSString *ph = configured
+      ? @"输入令牌后保存校验，或修改后保存（4～256）"
+      : @"设置新的清除确认令牌（4～256 字符）";
   self.clearTokenField.attributedPlaceholder = [[NSAttributedString alloc] initWithString:ph
       attributes:@{NSForegroundColorAttributeName : [AutumnOpsUITheme.onSurfaceVariant colorWithAlphaComponent:0.7]}];
   [self _refreshClearTokenActionTitle];
@@ -902,15 +916,26 @@ onMembershipMayChange:nil
 }
 
 - (void)_clearTokenEdited {
+  // 对齐 Flutter `_onClearTokenEdited`
   NSString *t = [self.clearTokenField.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
   self.clearTokenClearBtn.hidden = (t.length == 0);
-  if ((self.clearTokenStatus == AutumnOpsClearTokenUIReady || self.clearTokenStatus == AutumnOpsClearTokenUISaved) &&
-      self.verifiedClearToken.length &&
-      ![t isEqualToString:self.verifiedClearToken]) {
+  BOOL serverUnset = self.clearTokenConfigured == nil || !self.clearTokenConfigured.boolValue;
+  if (t.length == 0) {
+    self.clearTokenStatus = serverUnset ? AutumnOpsClearTokenUIServerUnset : AutumnOpsClearTokenUIEmpty;
+    self.clearTokenError = serverUnset
+        ? @"尚未配置：须由系统管理员在 Web 安全配置中首次设置；本 App 仅可轮换"
+        : nil;
+    if (serverUnset) {
+      self.verifiedClearToken = nil;
+    }
+  } else if (self.verifiedClearToken.length && [t isEqualToString:self.verifiedClearToken]) {
+    self.clearTokenStatus = AutumnOpsClearTokenUIReady;
+    self.clearTokenError = nil;
+  } else {
     self.clearTokenStatus = AutumnOpsClearTokenUIPending;
-    [AutumnOpsUIControls applyChipKind:AutumnOpsChipKindPending toChip:self.clearTokenStatusChip text:@"待保存"];
+    self.clearTokenError = nil;
   }
-  [self _refreshClearTokenActionTitle];
+  [self _reloadOverviewCards];
 }
 
 - (void)_refreshClearTokenActionTitle {
@@ -929,10 +954,11 @@ onMembershipMayChange:nil
 - (void)_resetClearToken {
   self.clearTokenField.text = @"";
   self.clearTokenError = nil;
-  BOOL serverUnset = self.clearTokenConfigured != nil && !self.clearTokenConfigured.boolValue;
+  BOOL serverUnset = self.clearTokenConfigured == nil || !self.clearTokenConfigured.boolValue;
   if (serverUnset) {
     self.clearTokenStatus = AutumnOpsClearTokenUIServerUnset;
-    self.clearTokenError = @"尚未配置：填写新令牌后点右侧「保存」即可在本 App 完成配置";
+    self.clearTokenError = @"尚未配置：须由系统管理员在 Web 安全配置中首次设置；本 App 仅可轮换";
+    self.verifiedClearToken = nil;
   } else {
     self.clearTokenStatus = AutumnOpsClearTokenUIEmpty;
   }
@@ -967,8 +993,8 @@ onMembershipMayChange:nil
 - (void)_gateActionTapped {
   BOOL gateOn = self.adminIpEnable.boolValue;
   if (gateOn) {
-    if (self.clearTokenConfigured != nil && !self.clearTokenConfigured.boolValue) {
-      [self _toast:@"请先配置清除确认令牌"];
+    if (self.clearTokenConfigured == nil || !self.clearTokenConfigured.boolValue) {
+      [self _toast:@"请先在概览页配置清除确认令牌"];
       return;
     }
     __weak typeof(self) weakSelf = self;
@@ -987,7 +1013,8 @@ onMembershipMayChange:nil
     }];
     return;
   }
-  [self _applyAdminIpEnable:YES clearToken:[self _readyClearTokenOrNil]];
+  // 对齐 Flutter：开启不要求 clearToken
+  [self _applyAdminIpEnable:YES clearToken:nil];
 }
 
 - (void)_applyAdminIpEnable:(BOOL)on clearToken:(NSString *)tok {
@@ -995,11 +1022,12 @@ onMembershipMayChange:nil
   [self.client gateSetAdminIpEnable:on clearToken:tok completion:^(NSDictionary *data, NSError *error) {
     [self _endBusy];
     if (error) {
-      [self _toast:error.localizedDescription];
+      [self _toast:[AutumnOpsErrorMessage ofError:error]];
       [self _reloadOverviewCards];
       return;
     }
     self.adminIpEnable = @(on);
+    [self _toast:on ? @"已开启管理 IP 校验" : @"已关闭管理 IP 校验"];
     [self _refreshAll];
   }];
 }
@@ -1039,7 +1067,7 @@ onMembershipMayChange:nil
 
 - (void)_claimCurrentAdminIp {
   [self _beginBusy];
-  [self.client adminIpAdd:nil claimCurrent:YES completion:^(AutumnOpsIpUpsertResult *result, NSError *error) {
+  [self.client adminIpAdd:nil claimCurrent:YES clearToken:nil completion:^(AutumnOpsIpUpsertResult *result, NSError *error) {
     [self _endBusy];
     if (error) {
       [self _toast:error.localizedDescription];
@@ -1060,11 +1088,14 @@ onMembershipMayChange:nil
 
 /// 对齐 Flutter `_saveClearToken`：配置 / 修改走 set；已就绪同值再点则 verify。无独立「校验」按钮。
 - (void)_handleClearTokenFailure:(NSError *)error {
-  NSString *msg = error.localizedDescription ?: @"操作失败";
+  NSString *msg = [AutumnOpsErrorMessage ofError:error];
   self.clearTokenError = msg;
-  if ([msg containsString:@"尚未配置清除确认令牌"]) {
+  if ([msg containsString:@"尚未配置清除确认令牌"] ||
+      [msg containsString:@"须由系统管理员在 Web 安全配置"] ||
+      [msg containsString:@"运维会话不可初始化"]) {
     self.clearTokenConfigured = @NO;
     self.clearTokenStatus = AutumnOpsClearTokenUIServerUnset;
+    self.verifiedClearToken = nil;
   } else {
     self.clearTokenStatus = AutumnOpsClearTokenUIError;
   }
@@ -1090,6 +1121,52 @@ onMembershipMayChange:nil
   });
 }
 
+- (BOOL)_isClearTokenIncorrectError:(NSError *)error {
+  NSString *msg = [AutumnOpsErrorMessage ofError:error];
+  return [msg containsString:@"清除确认令牌不正确"] || [msg containsString:@"原清除确认令牌不正确"];
+}
+
+- (void)_rotateClearToken:(NSString *)token knownOld:(NSString *)knownOld {
+  NSString *old = knownOld;
+  if (old.length == 0 || [old isEqualToString:token]) {
+    AutumnOpsSecureTokenFormController *vc =
+        [[AutumnOpsSecureTokenFormController alloc] initWithTitle:@"验证原令牌"
+                                                           reason:@"修改清除确认令牌须先验证原令牌。"
+                                                       fieldLabel:@"原清除确认令牌"
+                                                      fieldHelper:@"在系统加固 / 安全配置中查看"
+                                                     confirmLabel:@"继续"
+                                                      initialText:nil];
+    __weak typeof(self) weakSelf = self;
+    vc.onResult = ^(NSString *entered) {
+      if (!entered.length) return;
+      AutumnOpsValidateResult *oldVr = [AutumnOpsValidators clearToken:entered];
+      if (!oldVr.ok) {
+        [weakSelf _toast:oldVr.error ?: @"原令牌无效"];
+        return;
+      }
+      [weakSelf _beginBusy];
+      [weakSelf.client gateSetClearToken:token oldClearToken:entered completion:^(NSDictionary *data, NSError *error) {
+        [weakSelf _endBusy];
+        if (error) {
+          [weakSelf _handleClearTokenFailure:error];
+          return;
+        }
+        [weakSelf _markClearTokenReady:token toast:@"已更新清除确认令牌"];
+      }];
+    };
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
+    nav.modalPresentationStyle = UIModalPresentationFormSheet;
+    [self presentViewController:nav animated:YES completion:nil];
+    return;
+  }
+  [self _beginBusy];
+  [self.client gateSetClearToken:token oldClearToken:old completion:^(NSDictionary *data, NSError *error) {
+    [self _endBusy];
+    if (error) { [self _handleClearTokenFailure:error]; return; }
+    [self _markClearTokenReady:token toast:@"已更新清除确认令牌"];
+  }];
+}
+
 - (void)_saveClearToken {
   NSString *t = [self.clearTokenField.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
   AutumnOpsValidateResult *vr = [AutumnOpsValidators clearToken:t];
@@ -1100,8 +1177,8 @@ onMembershipMayChange:nil
     return;
   }
   BOOL configuring = self.clearTokenConfigured == nil || !self.clearTokenConfigured.boolValue;
-  BOOL modifying = !configuring &&
-      (self.verifiedClearToken.length == 0 || ![self.verifiedClearToken isEqualToString:t]);
+  BOOL alreadyVerifiedSame = !configuring && self.verifiedClearToken.length > 0 &&
+      [self.verifiedClearToken isEqualToString:t];
 
   if (configuring) {
     [self _beginBusy];
@@ -1113,49 +1190,31 @@ onMembershipMayChange:nil
     return;
   }
 
-  if (modifying) {
-    NSString *old = self.verifiedClearToken;
-    if (old.length == 0 || [old isEqualToString:t]) {
-      AutumnOpsSecureTokenFormController *vc =
-          [[AutumnOpsSecureTokenFormController alloc] initWithTitle:@"验证原令牌"
-                                                             reason:@"修改清除确认令牌须先验证原令牌。"
-                                                         fieldLabel:@"原清除确认令牌"
-                                                        fieldHelper:@"在系统加固 / 安全配置中查看"
-                                                       confirmLabel:@"继续"
-                                                        initialText:nil];
-      __weak typeof(self) weakSelf = self;
-      vc.onResult = ^(NSString *entered) {
-        if (!entered.length) return;
-        AutumnOpsValidateResult *oldVr = [AutumnOpsValidators clearToken:entered];
-        if (!oldVr.ok) {
-          [weakSelf _toast:oldVr.error ?: @"原令牌无效"];
-          return;
-        }
-        [weakSelf _beginBusy];
-        [weakSelf.client gateSetClearToken:t oldClearToken:entered completion:^(NSDictionary *data, NSError *error) {
-          [weakSelf _endBusy];
-          if (error) {
-            [weakSelf _handleClearTokenFailure:error];
-            return;
-          }
-          [weakSelf _markClearTokenReady:t toast:@"已更新清除确认令牌"];
-        }];
-      };
-      UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
-      nav.modalPresentationStyle = UIModalPresentationFormSheet;
-      [self presentViewController:nav animated:YES completion:nil];
-      return;
-    }
+  // 已配置：先 verify。同令牌直接就绪，不弹原令牌；不正确再走轮换。
+  if (!alreadyVerifiedSame) {
     [self _beginBusy];
-    [self.client gateSetClearToken:t oldClearToken:old completion:^(NSDictionary *data, NSError *error) {
+    __weak typeof(self) weakSelf = self;
+    [self.client gateVerifyClearToken:t completion:^(NSDictionary *data, NSError *error) {
+      __strong typeof(weakSelf) self = weakSelf;
+      if (!self) return;
       [self _endBusy];
-      if (error) { [self _handleClearTokenFailure:error]; return; }
-      [self _markClearTokenReady:t toast:@"已更新清除确认令牌"];
+      if (!error) {
+        [self _markClearTokenReady:t toast:@"令牌已就绪"];
+        return;
+      }
+      if (![self _isClearTokenIncorrectError:error]) {
+        [self _handleClearTokenFailure:error];
+        return;
+      }
+      NSString *knownOld = (self.verifiedClearToken.length > 0 &&
+                            ![self.verifiedClearToken isEqualToString:t])
+          ? self.verifiedClearToken
+          : nil;
+      [self _rotateClearToken:t knownOld:knownOld];
     }];
     return;
   }
 
-  // 已配置且与已校验令牌一致：再核对一次（Flutter 合并到「保存」）
   [self _beginBusy];
   [self.client gateVerifyClearToken:t completion:^(NSDictionary *data, NSError *error) {
     [self _endBusy];

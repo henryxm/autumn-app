@@ -22,7 +22,7 @@ typedef void (^AutumnOpsIpPanelToast)(NSString *message);
 typedef void (^AutumnOpsIpPanelBusy)(BOOL busy);
 typedef void (^AutumnOpsIpPageLoader)(NSInteger page, NSInteger limit, AutumnOpsIpActiveFilter filter,
                                      void (^done)(AutumnOpsIpPage * _Nullable page, NSError * _Nullable error));
-typedef void (^AutumnOpsIpAddBlock)(NSString * _Nullable ip, BOOL claimCurrent,
+typedef void (^AutumnOpsIpAddBlock)(NSString * _Nullable ip, BOOL claimCurrent, NSString * _Nullable clearToken,
                                     void (^done)(AutumnOpsIpUpsertResult * _Nullable result, NSError * _Nullable error));
 typedef void (^AutumnOpsIpRemoveBlock)(NSString *ip, NSString * _Nullable clearToken, void (^done)(NSError * _Nullable error));
 typedef void (^AutumnOpsIpToggleBlock)(NSString *ip, BOOL enable, void (^done)(NSError * _Nullable error));
@@ -32,6 +32,8 @@ typedef void (^AutumnOpsIpClearTokenResolver)(NSString *reason, void (^done)(NSS
 
 @property (nonatomic, copy) NSString *currentIp;
 @property (nonatomic) BOOL claimCurrentHidden;
+/// 管理 IP：异地单 IP 或 CIDR 加白须 clearToken（认领当前 IP 除外）。
+@property (nonatomic) BOOL requireClearTokenForRemoteAdd;
 
 - (instancetype)initWithTitle:(NSString *)title
                   description:(NSString *)description

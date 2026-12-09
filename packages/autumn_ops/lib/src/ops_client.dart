@@ -147,10 +147,15 @@ class AutumnOpsClient {
     return OpsIpPage.fromJson(data);
   }
 
-  Future<OpsIpUpsertResult> adminIpAdd({String? ip, bool claimCurrent = false}) async {
+  Future<OpsIpUpsertResult> adminIpAdd({
+    String? ip,
+    bool claimCurrent = false,
+    String? clearToken,
+  }) async {
     final data = await _authedPost('/ops/api/v1/adminip/add', {
       if (ip != null) 'ip': ip,
       'claimCurrent': claimCurrent,
+      if (clearToken != null && clearToken.isNotEmpty) 'clearToken': clearToken,
     });
     return OpsIpUpsertResult.fromJson(data);
   }
@@ -366,7 +371,7 @@ class AutumnOpsClient {
         'clearToken': clearToken,
       });
 
-  /// 配置或修改清除确认令牌。未配置时可直接设置；已配置须传 [oldClearToken]。
+  /// 轮换清除确认令牌。服务端禁止运维会话首次铸造；已配置须传 [oldClearToken]。
   Future<Map<String, dynamic>> gateSetClearToken(
     String clearToken, {
     String? oldClearToken,

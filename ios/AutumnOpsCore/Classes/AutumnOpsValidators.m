@@ -51,7 +51,10 @@
 }
 
 + (AutumnOpsValidateResult *)clearToken:(NSString *)raw {
-  return [self _len:raw min:4 max:256 empty:@"请填写清除确认令牌" shortMsg:@"清除确认令牌过短" longMsg:@"清除确认令牌过长" space:@"清除确认令牌不能包含空格"];
+  return [self _len:raw min:4 max:256 empty:@"请填写清除确认令牌"
+           shortMsg:@"清除确认令牌长度须为 4～256 个字符"
+            longMsg:@"清除确认令牌长度须为 4～256 个字符"
+              space:@"清除确认令牌不能包含空格"];
 }
 
 + (AutumnOpsValidateResult *)sharePassphrase:(NSString *)raw {
